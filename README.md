@@ -44,7 +44,7 @@ automatically. A few things to keep in mind:
 - **Composition metadata:** [`src/Root.tsx`](src/Root.tsx) registers
   `<Composition id="Explainer" ... />` from those constants.
 - **Scene visuals:** [`src/Explainer.tsx`](src/Explainer.tsx) maps each scene
-  id to its component and wraps it in a `<Sequence>` with a crossfade
+  id to its component and wraps it in a `<Sequence>` with a dip-to-background
   transition. Each scene is in [`src/scenes/`](src/scenes).
 
 ## Project layout
@@ -61,7 +61,7 @@ src/
     Chrome.tsx             Top bar, timecode and progress line
     Reveal.tsx             Reusable spring fade/rise entrance
     SceneLayout.tsx        Shared scene frame with kicker and safe margins
-    SceneTransition.tsx    Crossfade between overlapping sequences
+    SceneTransition.tsx    Fade-out / fade-in dip between overlapping sequences
   scenes/
     TitleScene.tsx         Title + subline + badges
     ProblemScene.tsx       Three-step "change / edit / export" cards

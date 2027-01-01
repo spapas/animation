@@ -40,7 +40,11 @@ export const Explainer = () => {
             from={scene.from}
             durationInFrames={scene.durationInFrames}
           >
-            <SceneTransition index={index}>
+            <SceneTransition
+              index={index}
+              durationInFrames={scene.durationInFrames}
+              isLast={index === TIMELINE.length - 1}
+            >
               <Scene />
             </SceneTransition>
           </Sequence>

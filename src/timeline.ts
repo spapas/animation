@@ -25,7 +25,8 @@ const SCENE_META: SceneMeta[] = [
 
 /**
  * Each scene begins TRANSITION_FRAMES before the previous one ends.
- * The incoming scene fades in over the outgoing one (SceneTransition).
+ * Within that overlap the outgoing scene fades out, then the incoming one
+ * fades in (see SceneTransition), so text never overlaps text.
  */
 export const TIMELINE: TimelineScene[] = SCENE_META.reduce<TimelineScene[]>(
   (acc, scene, index) => {
