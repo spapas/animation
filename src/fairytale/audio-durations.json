@@ -1,0 +1,15 @@
+{
+  "voice": "el-GR-AthinaNeural",
+  "rate": "+0%",
+  "durations": {
+    "forest": 6.0,
+    "hiding": 5.856,
+    "whisper": 4.032,
+    "lost": 4.44,
+    "brave": 3.576,
+    "shining": 5.832,
+    "moral": 4.824,
+    "goodnight": 1.872
+  },
+  "totalSeconds": 36.432
+}

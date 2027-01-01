@@ -8,7 +8,12 @@
     "render": "remotion render src/Root.tsx Explainer out/explainer.mp4",
     "still": "remotion still src/Root.tsx Explainer out/explainer-still.png --frame=75",
     "compositions": "remotion compositions src/Root.tsx",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "tts": "py scripts/tts.py",
+    "render:fairy": "remotion render src/Root.tsx FairyTale out/fairytale.mp4",
+    "render:fairy:720": "remotion render src/Root.tsx FairyTale out/fairytale-720.mp4 --scale=0.6666666666666666",
+    "still:fairy": "remotion still src/Root.tsx FairyTale out/fairytale-poster.png --frame=60",
+    "stills:fairy": "node scripts/stills.mjs"
   },
   "dependencies": {
     "@remotion/cli": "4.0.553",
