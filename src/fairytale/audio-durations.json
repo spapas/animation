@@ -1,0 +1,15 @@
+{
+  "voice": "el-GR-NestorasNeural",
+  "rate": "-20%",
+  "durations": {
+    "forest": 7.824,
+    "hiding": 7.416,
+    "whisper": 5.352,
+    "lost": 5.88,
+    "brave": 4.44,
+    "shining": 7.68,
+    "moral": 6.24,
+    "goodnight": 2.328
+  },
+  "totalSeconds": 47.16
+}
