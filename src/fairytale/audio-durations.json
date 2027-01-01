@@ -1,15 +1,15 @@
 {
-  "voice": "el-GR-NestorasNeural",
-  "rate": "-20%",
+  "voice": "el-GR-AthinaNeural",
+  "rate": "+0%",
   "durations": {
-    "forest": 7.824,
-    "hiding": 7.416,
-    "whisper": 5.352,
-    "lost": 5.88,
-    "brave": 4.44,
-    "shining": 7.68,
-    "moral": 6.24,
-    "goodnight": 2.328
+    "forest": 6.0,
+    "hiding": 5.856,
+    "whisper": 4.032,
+    "lost": 4.44,
+    "brave": 3.576,
+    "shining": 5.832,
+    "moral": 4.824,
+    "goodnight": 1.872
   },
-  "totalSeconds": 47.16
+  "totalSeconds": 36.432
 }

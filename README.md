@@ -86,18 +86,19 @@ timings; the on-screen note says so as well.
 
 # FairyTale — «Ο Φωτεινούλης» (cartoon picture-book pilot)
 
-A second composition, `FairyTale` (1920×1080, 30 fps, ~62 s), tells an original
-Greek fairy tale: Φωτεινούλης, a little firefly who is afraid of the dark, finds
-out that his small light is enough to guide a lost snail home. Narration is
-Greek TTS (edge-tts, `el-GR-NestorasNeural`, rate `-20%`), burned-in Greek
-subtitles, and every illustration is drawn in code as flat picture-book SVG
-(no image assets, no web fonts, no network needed to render).
+A second composition, `FairyTale` (1920×1080, 30 fps, 51.6 s / 1549 frames),
+tells an original Greek fairy tale: Φωτεινούλης, a little firefly who is afraid
+of the dark, finds out that his small light is enough to guide a lost snail
+home. Narration is Greek TTS (edge-tts, `el-GR-AthinaNeural`, rate `+0%`, pitch
+`+0Hz`; 36.43 s across the 8 scenes), burned-in Greek subtitles, and every
+illustration is drawn in code as flat picture-book SVG (no image assets, no
+web fonts, no network needed to render).
 
 ## Commands
 
 ```powershell
 npm run studio          # preview both Explainer and FairyTale
-npm run render:fairy    # full render -> out/fairytale.mp4 (~2.5 min at 1080p)
+npm run render:fairy    # full render -> out/fairytale.mp4 (~2 min at 1080p)
 npm run render:fairy:720  # 720p render (1280×720) -> out/fairytale-720.mp4
 npm run still:fairy     # poster still -> out/fairytale-poster.png
 npm run stills:fairy    # one still per scene -> out/fairytale-scene-<id>.png
@@ -140,17 +141,22 @@ camera), plays `<Audio>` per scene inside its `<Sequence>`, and overlays
 
 1. Edit the text in [`src/fairytale/story.json`](src/fairytale/story.json)
    (keep one entry per scene and its `subtitles` lines).
-2. Run `py scripts/tts.py --force` to regenerate the MP3s and durations
-   (optionally `--voice el-GR-AthinaNeural`, another `--rate`, or `--pitch=-2Hz`).
+2. Run `py scripts/tts.py --force` to regenerate the MP3s and durations. The
+   defaults are now `el-GR-AthinaNeural` at rate `+0%` (pitch `+0Hz`); the old
+   warm male voice is still available as
+   `--voice el-GR-NestorasNeural --rate=-20%`, and you can pass another
+   `--rate` or `--pitch=-2Hz`. edge-tts needs an explicit sign, so a zero rate
+   is `+0%`, not `0%`.
 3. Run `npm run render:fairy` (or `npm run render:fairy:720`). Scene lengths
    adapt automatically to the new audio.
 
-To compare voices before committing to one, run `py scripts/tts.py --samples`
-(optionally `--sample-scene brave`). It synthesises one scene's text with
-several Nestoras/Athina rate and pitch settings into `out/voice-samples/`
-and writes `out/voice-samples/README.txt` describing each clip. It does not
-touch `public/audio/` or `audio-durations.json`, and the clips are for
-listening only — `out/` stays out of git.
+To compare voices, run `py scripts/tts.py --samples` (optionally
+`--sample-scene brave`). It synthesises one scene's text with several
+Nestoras/Athina rate and pitch settings into `out/voice-samples/` and writes
+`out/voice-samples/README.txt` describing each clip. The owner's pick was
+Athina at `+0%`, now the default. `--samples` does not touch `public/audio/`
+or `audio-durations.json`, and `out/voice-samples/` stays untracked (ignored),
+so the clips are only local listening aids.
 
 To add a scene, add it to `story.json`, write a component under
 `src/fairytale/scenes/`, register it in `SCENE_COMPONENTS` and add a camera

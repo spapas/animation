@@ -8,12 +8,17 @@ composition only reads that committed JSON, so rendering needs no network.
 Usage (from the project root):
     py scripts/tts.py            # regenerate every scene
     py scripts/tts.py --force    # same, overwrite existing files
-    py scripts/tts.py --voice el-GR-AthinaNeural --rate=-8% --pitch=-2Hz
+    py scripts/tts.py --voice el-GR-NestorasNeural --rate=-8% --pitch=-2Hz
     py scripts/tts.py --samples  # voice comparison clips -> out/voice-samples/
 
-Default voice is el-GR-NestorasNeural (warm storyteller). If the service
-throttles a voice (edge-tts "Connection closed before audio", code 1006),
-try again a little later or pass --voice el-GR-AthinaNeural.
+Default voice is el-GR-AthinaNeural at rate +0% (lively female storyteller,
+chosen from the out/voice-samples comparison). edge-tts needs an explicit
+sign for a zero rate, so the default is "+0%", not "0%".
+
+The earlier default, el-GR-NestorasNeural at rate -20% (warm male teller),
+remains available: pass `--voice el-GR-NestorasNeural --rate=-20%`. If the
+service throttles a voice (edge-tts "Connection closed before audio", code
+1006), try again a little later or switch voice.
 
 --samples is a side mode: it synthesises one scene's text with several
 voice / rate / pitch settings into out/voice-samples/ (plus README.txt) so a
@@ -39,8 +44,8 @@ AUDIO_DIR = ROOT / "public" / "audio"
 DURATIONS = ROOT / "src" / "fairytale" / "audio-durations.json"
 SAMPLE_DIR = ROOT / "out" / "voice-samples"
 
-DEFAULT_VOICE = "el-GR-NestorasNeural"
-DEFAULT_RATE = "-20%"
+DEFAULT_VOICE = "el-GR-AthinaNeural"
+DEFAULT_RATE = "+0%"
 DEFAULT_PITCH = "+0Hz"
 SAMPLE_SCENE = "forest"
 
@@ -52,7 +57,7 @@ SAMPLES: list[tuple[str, str, str, str, str]] = [
         "el-GR-NestorasNeural",
         "-20%",
         "+0Hz",
-        "Nestoras -20%, pitch 0 Hz — current baseline (committed narration)",
+        "Nestoras -20%, pitch 0 Hz — the former committed narration (before the Athina choice)",
     ),
     (
         "02-nestoras_rate-10.mp3",
@@ -94,7 +99,7 @@ SAMPLES: list[tuple[str, str, str, str, str]] = [
         "el-GR-AthinaNeural",
         "+0%",
         "+0Hz",
-        "Athina (female) 0% (service default speed), pitch 0 Hz",
+        "Athina (female) 0% (service default speed), pitch 0 Hz — chosen for the final narration",
     ),
 ]
 PROCESSED_NAME = "08-nestoras_rate-8_pitch-2Hz_eq_loudnorm.mp3"
@@ -110,15 +115,10 @@ FFMPEG_FILTER = (
     "loudnorm=I=-16:TP=-1.5:LRA=11"
 )
 RECOMMENDATION = (
-    "Recommended: 03-nestoras_rate-8_pitch-2Hz.mp3 (Nestoras, rate -8%, "
-    "pitch -2 Hz); if you want it a touch fuller and louder, 08 is the same "
-    "read with gentle EQ + loudness normalisation (measured -17.4 LUFS "
-    "integrated, true peak -4.9 dBTP, against -20.5 LUFS for the raw 03). "
-    "Reason: it keeps the warm male storyteller voice and only trims the "
-    "drawn-out -20% pace (1.77 words/s against 1.53 for the current "
-    "baseline), so it sounds like a natural, calm bedtime narrator without "
-    "sounding rushed. The -2 Hz pitch shift is subtle; 02 (-10%) is the "
-    "calmest natural alternative and 05 (Nestoras at +0%) the liveliest."
+    "Owner's choice: 07-athina_rate0.mp3 (Athina, rate +0%, pitch +0Hz) — the "
+    "voice now used for the committed narration; chosen as the livelier, more "
+    "natural read. Previous pick for reference: 03 (Nestoras -8%, -2 Hz), "
+    "with 08 as its EQ + loudness-normalised version."
 )
 
 
@@ -151,20 +151,36 @@ async def synthesize(
 async def synthesize_with_retry(
     label: str, text: str, out_path: Path, voice: str, rate: str, pitch: str
 ) -> None:
-    """Synthesise one clip, retrying edge-tts connection drops with a pause."""
+    """Synthesise one clip, retrying edge-tts connection drops with a pause.
+
+    Audio is written to a temporary .part.mp3 next to the target and only
+    renamed into place once it holds real audio, so a throttled/failed
+    attempt never leaves a 0-byte or truncated file over an existing clip.
+    edge-tts rate limits (code 1006) can last tens of seconds, so the pause
+    grows with each attempt (up to ~1.5 minutes in total).
+    """
+    part_path = out_path.with_name(out_path.name + ".part.mp3")
     last_error: Exception | None = None
-    for attempt in range(1, 4):
+    attempts = 6
+    for attempt in range(1, attempts + 1):
         try:
-            await synthesize(text, out_path, voice, rate, pitch)
-            if out_path.stat().st_size < 1000:
+            await synthesize(text, part_path, voice, rate, pitch)
+            if part_path.stat().st_size < 1000:
                 raise RuntimeError("empty audio file")
+            os.replace(part_path, out_path)
             return
         except Exception as exc:  # network hiccups / rate limits are common
             if isinstance(exc, ValueError):  # bad voice/rate/pitch arg: do not retry
                 raise
             last_error = exc
-            print(f"[tts] {label}: attempt {attempt} failed ({exc}); retrying")
-            await asyncio.sleep(3 * attempt)
+            part_path.unlink(missing_ok=True)
+            if attempt < attempts:
+                pause = 5 * attempt
+                print(
+                    f"[tts] {label}: attempt {attempt} failed ({exc}); "
+                    f"waiting {pause}s before retry"
+                )
+                await asyncio.sleep(pause)
     assert last_error is not None
     raise last_error
 
@@ -259,8 +275,8 @@ async def build_samples(args: argparse.Namespace) -> int:
             "",
         ]
     lines += [
-        "Reference: the committed narration (public/audio/forest.mp3) is",
-        "el-GR-NestorasNeural at rate -20%, pitch +0Hz — same as file 01.",
+        f"Reference: the committed narration (public/audio/forest.mp3) is now {DEFAULT_VOICE} at",
+        f"rate {DEFAULT_RATE}, pitch {DEFAULT_PITCH} — same as file 07. File 01 is the old Nestoras -20% baseline.",
         "",
         "Recommendation:",
         f"  {RECOMMENDATION}",
@@ -328,7 +344,11 @@ async def main() -> int:
     }
     if args.pitch != DEFAULT_PITCH:
         payload["pitch"] = args.pitch
-    DURATIONS.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    DURATIONS.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     total = payload["totalSeconds"]
     print(f"[tts] total narration: {total:.2f}s -> {DURATIONS.relative_to(ROOT)}")
 
