@@ -98,11 +98,18 @@ subtitles, and every illustration is drawn in code as flat picture-book SVG
 ```powershell
 npm run studio          # preview both Explainer and FairyTale
 npm run render:fairy    # full render -> out/fairytale.mp4 (~2.5 min at 1080p)
+npm run render:fairy:720  # 720p render (1280×720) -> out/fairytale-720.mp4
 npm run still:fairy     # poster still -> out/fairytale-poster.png
 npm run stills:fairy    # one still per scene -> out/fairytale-scene-<id>.png
 npm run tts             # regenerate narration + audio-durations.json (needs network)
 npm run typecheck
 ```
+
+`render:fairy:720` passes `--scale=0.6666666666666666` to Remotion: the exact
+2/3 value matters, because `--scale=0.6666667` rounds to 720.000036 px and
+Remotion rejects a non-integer frame height. The 720p render is a straight
+downscale of the same 1920×1080 composition (same timeline, subtitles and
+audio, 1280×720, 30 fps).
 
 `out/` is gitignored; the narration MP3s (`public/audio/*.mp3`) and their
 measured durations (`src/fairytale/audio-durations.json`) are committed so the
@@ -134,9 +141,16 @@ camera), plays `<Audio>` per scene inside its `<Sequence>`, and overlays
 1. Edit the text in [`src/fairytale/story.json`](src/fairytale/story.json)
    (keep one entry per scene and its `subtitles` lines).
 2. Run `py scripts/tts.py --force` to regenerate the MP3s and durations
-   (optionally `--voice el-GR-AthinaNeural` or another `--rate`).
-3. Run `npm run render:fairy`. Scene lengths adapt automatically to the new
-audio.
+   (optionally `--voice el-GR-AthinaNeural`, another `--rate`, or `--pitch=-2Hz`).
+3. Run `npm run render:fairy` (or `npm run render:fairy:720`). Scene lengths
+   adapt automatically to the new audio.
+
+To compare voices before committing to one, run `py scripts/tts.py --samples`
+(optionally `--sample-scene brave`). It synthesises one scene's text with
+several Nestoras/Athina rate and pitch settings into `out/voice-samples/`
+and writes `out/voice-samples/README.txt` describing each clip. It does not
+touch `public/audio/` or `audio-durations.json`, and the clips are for
+listening only — `out/` stays out of git.
 
 To add a scene, add it to `story.json`, write a component under
 `src/fairytale/scenes/`, register it in `SCENE_COMPONENTS` and add a camera
@@ -174,7 +188,7 @@ src/fairytale/
     GoodnightScene.tsx    8 — asleep on a leaf, soft glow
     EndCard.tsx           «Τέλος» + the moral
 scripts/
-  tts.py                  edge-tts narration + duration probe
+  tts.py                  edge-tts narration + duration probe (+ --samples voice comparison)
   stills.mjs              one still per scene for visual review
 ```
 

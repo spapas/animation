@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "tts": "py scripts/tts.py",
     "render:fairy": "remotion render src/Root.tsx FairyTale out/fairytale.mp4",
+    "render:fairy:720": "remotion render src/Root.tsx FairyTale out/fairytale-720.mp4 --scale=0.6666666666666666",
     "still:fairy": "remotion still src/Root.tsx FairyTale out/fairytale-poster.png --frame=60",
     "stills:fairy": "node scripts/stills.mjs"
   },
