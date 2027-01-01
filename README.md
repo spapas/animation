@@ -122,10 +122,16 @@ render is reproducible offline and deterministic.
 the story: title, subtitle, the 8 scenes (`id`, `narration`, optional `tts`
 spoken form, `subtitles` cues) and the ending card text.
 - [`scripts/tts.py`](scripts/tts.py) — reads `story.json`, synthesises one MP3
-per scene into `public/audio/<id>.mp3` with edge-tts, probes each length with
-`ffprobe` and writes `src/fairytale/audio-durations.json`. Retries transient
-edge-tts connection drops. Requires `py -m pip install --user edge-tts` and
-`ffprobe` on PATH.
+per scene with edge-tts into a temporary staging directory under `out/`,
+probes each length with `ffprobe` there and, only after every scene
+succeeded, publishes the clips into `public/audio/<id>.mp3` together with
+`src/fairytale/audio-durations.json` (atomic temp-file swap; a rollback
+restores the old clips and metadata if publishing fails midway). A network
+failure or interrupt during synthesis/probing leaves `public/audio/` and
+`audio-durations.json` untouched. Retries transient edge-tts connection
+drops (`.part.mp3` temp files, growing pauses). Requires
+`py -m pip install --user edge-tts` and `ffprobe` on PATH. Offline self-tests
+(no network): `py scripts/test_tts.py`.
 - [`src/fairytale/script.ts`](src/fairytale/script.ts) — computes the timeline
 from those durations: each narrated scene lasts `21` lead frames + audio
 frames + `18` tail frames, the title card is `112` frames, the end card `140`
@@ -195,6 +201,7 @@ src/fairytale/
     EndCard.tsx           «Τέλος» + the moral
 scripts/
   tts.py                  edge-tts narration + duration probe (+ --samples voice comparison)
+  test_tts.py             offline unit tests for tts.py's staged publish / rollback
   stills.mjs              one still per scene for visual review
 ```
 

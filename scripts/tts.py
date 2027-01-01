@@ -5,6 +5,15 @@ public/audio/<scene-id>.mp3, probes each file with ffprobe and writes
 src/fairytale/audio-durations.json (scene id -> seconds). The Remotion
 composition only reads that committed JSON, so rendering needs no network.
 
+Regeneration is staged: every newly synthesised clip is written to a
+temporary staging directory and probed there. Only after all scenes have
+succeeded are the clips copied into public/audio/ and audio-durations.json
+written (via a temp file + os.replace); clips and metadata are published
+together, and if publishing fails midway the previous files are restored.
+A failure or interrupt during synthesis or probing leaves public/audio/ and
+audio-durations.json exactly as they were. Offline self-test:
+    py scripts/test_tts.py
+
 Usage (from the project root):
     py scripts/tts.py            # regenerate every scene
     py scripts/tts.py --force    # same, overwrite existing files
@@ -34,8 +43,10 @@ import argparse
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -185,6 +196,166 @@ async def synthesize_with_retry(
     raise last_error
 
 
+def build_payload(voice: str, rate: str, pitch: str, durations: dict[str, float]) -> dict:
+    payload = {
+        "voice": voice,
+        "rate": rate,
+        "durations": durations,
+        "totalSeconds": round(sum(durations.values()), 3),
+    }
+    if pitch != DEFAULT_PITCH:
+        payload["pitch"] = pitch
+    return payload
+
+
+def _move(src: Path, dst: Path) -> None:
+    """Atomically move a file into place (os.replace on the same volume)."""
+    os.replace(src, dst)
+
+
+def _restore(backup: Path, target: Path) -> None:
+    try:
+        _move(backup, target)
+    except OSError:
+        shutil.copy2(backup, target)
+
+
+def _write_durations_atomic(path: Path, payload: dict) -> None:
+    """Write audio-durations.json via a temp file in the same folder + os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def publish(
+    staged: dict[str, Path],
+    payload: dict,
+    audio_dir: Path,
+    durations_path: Path,
+    backup_dir: Path,
+) -> None:
+    """Install the staged clips and the duration metadata together.
+
+    staged maps scene id -> freshly synthesised, already-probed clip in the
+    staging directory. The existing clips (and audio-durations.json) are
+    copied to backup_dir first; then each staged clip is moved into
+    audio_dir and audio-durations.json is written last (temp file +
+    os.replace). If any step fails, everything already replaced is restored
+    from backup and the error is re-raised, so the committed audio and the
+    duration JSON are never left out of step.
+    """
+    audio_dir = Path(audio_dir)
+    durations_path = Path(durations_path)
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+
+    replaced: list[tuple[Path, Path | None]] = []
+    durations_backup: Path | None = None
+    durations_written = False
+    try:
+        for scene_id, staged_path in staged.items():
+            target = audio_dir / f"{scene_id}.mp3"
+            backup: Path | None = None
+            if target.exists():
+                backup = backup_dir / target.name
+                shutil.copy2(target, backup)
+            replaced.append((target, backup))
+            _move(Path(staged_path), target)
+        if durations_path.exists():
+            durations_backup = backup_dir / durations_path.name
+            shutil.copy2(durations_path, durations_backup)
+        _write_durations_atomic(durations_path, payload)
+        durations_written = True
+    except BaseException:
+        print(
+            "[tts] publish failed; restoring the previous audio and "
+            f"{durations_path.name}",
+            file=sys.stderr,
+        )
+        if durations_written:
+            try:
+                if durations_backup is not None and durations_backup.exists():
+                    _restore(durations_backup, durations_path)
+                else:
+                    durations_path.unlink(missing_ok=True)
+            except OSError as exc:
+                print(f"[tts] could not restore {durations_path.name}: {exc}", file=sys.stderr)
+        for target, backup in reversed(replaced):
+            try:
+                if backup is not None and backup.exists():
+                    _restore(backup, target)
+                elif backup is None:
+                    target.unlink(missing_ok=True)
+            except OSError as exc:
+                print(f"[tts] could not restore {target.name}: {exc}", file=sys.stderr)
+        raise
+
+
+async def regenerate(
+    args: argparse.Namespace,
+    *,
+    story_path: Path = STORY,
+    audio_dir: Path = AUDIO_DIR,
+    durations_path: Path = DURATIONS,
+    stage_parent: Path | None = None,
+) -> int:
+    """Synthesise/probe every scene in a staging dir, then publish atomically."""
+    story_path = Path(story_path)
+    audio_dir = Path(audio_dir)
+    durations_path = Path(durations_path)
+    stage_parent = Path(stage_parent) if stage_parent is not None else ROOT / "out"
+    stage_parent.mkdir(parents=True, exist_ok=True)
+
+    story = json.loads(story_path.read_text(encoding="utf-8"))
+    staging = Path(tempfile.mkdtemp(prefix="tts-staging-", dir=stage_parent))
+    try:
+        durations: dict[str, float] = {}
+        staged: dict[str, Path] = {}
+        try:
+            for scene in story["scenes"]:
+                scene_id = scene["id"]
+                text = scene.get("tts") or scene["narration"]
+                committed = audio_dir / f"{scene_id}.mp3"
+                if args.force or not committed.exists() or committed.stat().st_size < 1000:
+                    print(f"[tts] {scene_id}: {text}")
+                    clip = staging / f"{scene_id}.mp3"
+                    await synthesize_with_retry(
+                        scene_id, text, clip, args.voice, args.rate, args.pitch
+                    )
+                    await asyncio.sleep(1.5)
+                    staged[scene_id] = clip
+                else:
+                    print(f"[tts] {scene_id}: exists, keeping {committed.name}")
+                    clip = committed
+                durations[scene_id] = probe_duration(clip, args.ffprobe)
+                print(f"[tts] {scene_id}: {durations[scene_id]:.2f}s")
+        except BaseException:
+            print(
+                "[tts] run failed before publishing; public/audio and "
+                f"{durations_path.name} were left unchanged",
+                file=sys.stderr,
+            )
+            raise
+
+        payload = build_payload(args.voice, args.rate, args.pitch, durations)
+        publish(staged, payload, audio_dir, durations_path, staging / "backup")
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+    total = payload["totalSeconds"]
+    print(f"[tts] total narration: {total:.2f}s -> {durations_path}")
+    total_size = sum(p.stat().st_size for p in audio_dir.glob("*.mp3"))
+    print(f"[tts] total MP3 size: {total_size / 1024:.1f} KiB")
+    return 0
+
+
 async def build_samples(args: argparse.Namespace) -> int:
     """Write the voice comparison clips into out/voice-samples/."""
     story = json.loads(STORY.read_text(encoding="utf-8"))
@@ -317,44 +488,7 @@ async def main() -> int:
     if args.samples:
         return await build_samples(args)
 
-    story = json.loads(STORY.read_text(encoding="utf-8"))
-    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-
-    durations: dict[str, float] = {}
-    for scene in story["scenes"]:
-        scene_id = scene["id"]
-        text = scene.get("tts") or scene["narration"]
-        mp3 = AUDIO_DIR / f"{scene_id}.mp3"
-        if args.force or not mp3.exists() or mp3.stat().st_size < 1000:
-            print(f"[tts] {scene_id}: {text}")
-            await synthesize_with_retry(
-                scene_id, text, mp3, args.voice, args.rate, args.pitch
-            )
-            await asyncio.sleep(1.5)
-        else:
-            print(f"[tts] {scene_id}: exists, keeping {mp3.name}")
-        durations[scene_id] = probe_duration(mp3, ffprobe)
-        print(f"[tts] {scene_id}: {durations[scene_id]:.2f}s")
-
-    payload = {
-        "voice": args.voice,
-        "rate": args.rate,
-        "durations": durations,
-        "totalSeconds": round(sum(durations.values()), 3),
-    }
-    if args.pitch != DEFAULT_PITCH:
-        payload["pitch"] = args.pitch
-    DURATIONS.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-    total = payload["totalSeconds"]
-    print(f"[tts] total narration: {total:.2f}s -> {DURATIONS.relative_to(ROOT)}")
-
-    total_size = sum(p.stat().st_size for p in AUDIO_DIR.glob("*.mp3"))
-    print(f"[tts] total MP3 size: {total_size / 1024:.1f} KiB")
-    return 0
+    return await regenerate(args)
 
 
 if __name__ == "__main__":
